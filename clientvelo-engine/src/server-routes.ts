@@ -1,32 +1,59 @@
 import { Router } from 'express';
-import { readLeads, writeLeads, readDrafts, readSuppression, readJsonArray } from './store.js';
+import { readLeads, writeLeads, readDrafts, readSuppression, readJsonArray, updateJson, PATHS } from './store.js';
 import { updateDraft, approveDraft, revokeDraft } from './drafts.js';
 import { addSuppression } from './suppression.js';
 import { getJobs, getJob, getJobOutput, spawnJob, stopJob } from './jobs.js';
 import { previewSendBatch } from './queue.js';
 import { config } from './config.js';
+import { CampaignEntrySchema, LeadSchema, type CampaignEntry } from './types.js';
+import { broadcastEvent, getConnectedWsClientCount } from './ws.js';
+import { generateId, now } from './utils.js';
+import { z } from 'zod';
 import fs from 'node:fs/promises';
 
 export const apiRouter = Router();
 
+apiRouter.get('/health', async (req, res) => {
+  res.json({
+    status: 'ok',
+    service: 'clientvelo-engine',
+    version: '1.0.0',
+    wsClients: getConnectedWsClientCount(),
+    timestamp: new Date().toISOString(),
+  });
+});
+
 apiRouter.get('/overview', async (req, res) => {
   try {
-    const [leads, drafts, suppressions] = await Promise.all([
+    const [validatedLeads, drafts, suppressions, campaigns] = await Promise.all([
       readLeads('data/leads_validated.json'),
       readDrafts(),
-      readSuppression()
+      readSuppression(),
+      readJsonArray<CampaignEntry>(PATHS.campaigns, z.array(CampaignEntrySchema)),
     ]);
+
+    const leads = validatedLeads.length > 0 ? validatedLeads : await readLeads(PATHS.leadsRaw);
+    const sent = leads.filter(l => l.workflowStatus === 'sent').length;
+    const replied = leads.filter(l => l.workflowStatus === 'replied').length;
+    const bounced = leads.filter(l => l.workflowStatus === 'bounced').length;
+    const denominator = sent + replied;
 
     const stats = {
       totalLeads: leads.length,
       needsReview: leads.filter(l => l.workflowStatus === 'needs_review').length,
       approved: leads.filter(l => l.workflowStatus === 'approved').length,
       drafted: leads.filter(l => l.workflowStatus === 'drafted').length,
-      sent: leads.filter(l => l.workflowStatus === 'sent').length,
-      suppressed: suppressions.length
+      sent,
+      replied,
+      bounced,
+      suppressed: suppressions.length,
+      activeCampaigns: campaigns.filter(c => c.isActive).length,
+      replyRate: denominator > 0 ? Number(((replied / denominator) * 100).toFixed(1)) : 0,
+      bounceRate: denominator > 0 ? Number(((bounced / denominator) * 100).toFixed(1)) : 0,
+      pendingDrafts: drafts.filter(d => !d.approved).length,
     };
 
-    res.json({ stats });
+    res.json({ stats, recentLeads: leads.slice(0, 5) });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -34,7 +61,8 @@ apiRouter.get('/overview', async (req, res) => {
 
 apiRouter.get('/leads', async (req, res) => {
   try {
-    let leads = await readLeads('data/leads_validated.json');
+    const validatedLeads = await readLeads('data/leads_validated.json');
+    let leads = validatedLeads.length > 0 ? validatedLeads : await readLeads(PATHS.leadsRaw);
     
     // Filtering
     const status = req.query.status as string;
@@ -388,4 +416,131 @@ apiRouter.post('/send/stop', async (req, res) => {
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
+});
+
+// ─── Campaigns & Real-Time Events API (Flutter Phase 2 & 3) ───────────────────
+
+const CreateCampaignSchema = z.object({
+  name: z.string().trim().min(2, 'Campaign name must be at least 2 characters'),
+  niche: z.string().trim().min(1, 'Niche is required'),
+  city: z.string().trim().min(2, 'City is required'),
+  targetLeads: z.coerce.number().int().min(1).max(500),
+  sendIntervalMinutes: z.coerce.number().int().min(1).max(120).default(5),
+  sendWindowStart: z.string().default('09:00'),
+  sendWindowEnd: z.string().default('17:00'),
+});
+
+apiRouter.get('/campaigns', async (req, res) => {
+  try {
+    const campaigns = await readJsonArray<CampaignEntry>(
+      PATHS.campaigns,
+      z.array(CampaignEntrySchema),
+    );
+    res.json({ campaigns });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+apiRouter.post('/campaigns', async (req, res) => {
+  try {
+    const parsed = CreateCampaignSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const msg = parsed.error.issues.map((i) => i.message).join('; ');
+      res.status(400).json({ error: msg });
+      return;
+    }
+
+    const timestamp = now();
+    const campaign: CampaignEntry = {
+      id: generateId(),
+      name: parsed.data.name,
+      niche: parsed.data.niche,
+      city: parsed.data.city,
+      targetLeads: parsed.data.targetLeads,
+      sentCount: 0,
+      repliedCount: 0,
+      bouncedCount: 0,
+      sendIntervalMinutes: parsed.data.sendIntervalMinutes,
+      sendWindowStart: parsed.data.sendWindowStart,
+      sendWindowEnd: parsed.data.sendWindowEnd,
+      isActive: true,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    await updateJson(PATHS.campaigns, z.array(CampaignEntrySchema), (list) => [
+      campaign,
+      ...list,
+    ]);
+
+    broadcastEvent({
+      type: 'campaign_created',
+      title: 'Campaign Created',
+      message: `${campaign.name} (${campaign.niche} in ${campaign.city}) is now active.`,
+      data: { campaignId: campaign.id, name: campaign.name },
+    });
+
+    res.status(201).json({ campaign });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+apiRouter.post('/leads/:id/reply', async (req, res) => {
+  try {
+    const { id } = req.params;
+    let matchedBusiness = '';
+    let matchedEmail = '';
+    let found = false;
+
+    await updateJson(PATHS.leadsValidated, z.array(LeadSchema), (leads) => {
+      for (const lead of leads) {
+        if (lead.id === id) {
+          lead.workflowStatus = 'replied';
+          lead.updatedAt = now();
+          matchedBusiness = lead.businessName;
+          matchedEmail = lead.email ?? '';
+          found = true;
+        }
+      }
+      return leads;
+    });
+
+    if (!found) {
+      res.status(404).json({ error: 'Lead not found' });
+      return;
+    }
+
+    broadcastEvent({
+      type: 'lead_replied',
+      title: `New Reply from ${matchedBusiness}`,
+      message: `${matchedBusiness} (${matchedEmail || 'contact'}) replied to your outreach!`,
+      data: { leadId: id, businessName: matchedBusiness, email: matchedEmail },
+    });
+
+    res.json({ success: true, leadId: id, businessName: matchedBusiness });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+apiRouter.post('/events/simulate-reply', async (req, res) => {
+  const businessName =
+    typeof req.body?.businessName === 'string' && req.body.businessName.trim()
+      ? req.body.businessName.trim()
+      : 'Aruba Royal Car Rental';
+  const email =
+    typeof req.body?.email === 'string' && req.body.email.trim()
+      ? req.body.email.trim()
+      : 'contact@arubaroyal.com';
+
+  broadcastEvent({
+    type: 'lead_replied',
+    title: `Hot Reply: ${businessName}`,
+    message: `"Yes, send over the 60-second mobile audit video!" — ${email}`,
+    data: { businessName, email, sentiment: 'positive' },
+  });
+
+  res.json({ success: true, businessName, email });
 });

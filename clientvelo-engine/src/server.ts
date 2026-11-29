@@ -5,10 +5,29 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { apiRouter } from './server-routes.js';
 import { recoverJobsOnStartup, setJobsSimulatedMode } from './jobs.js';
+import { attachWebSocketServer } from './ws.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+
+function isAllowedHost(host: string | undefined): boolean {
+  if (!host) return false;
+  if (
+    host.startsWith('127.0.0.1:') ||
+    host.startsWith('localhost:') ||
+    host.startsWith('10.0.2.2:') ||
+    host === '127.0.0.1' ||
+    host === 'localhost'
+  ) {
+    return true;
+  }
+  const extraHosts = (process.env.ALLOWED_HOSTS || '')
+    .split(',')
+    .map((h) => h.trim())
+    .filter(Boolean);
+  return extraHosts.some((allowed) => host === allowed || host.startsWith(`${allowed}:`));
+}
 
 export async function startServer(port: number, demoMode: boolean = false) {
   const app = express();
@@ -19,25 +38,44 @@ export async function startServer(port: number, demoMode: boolean = false) {
   
   await recoverJobsOnStartup();
   
-  // Generate a random token for this session
-  const sessionToken = crypto.randomBytes(32).toString('hex');
+  // Generate a random token for this session (or use configured API_SESSION_TOKEN in production)
+  const sessionToken = process.env.API_SESSION_TOKEN?.trim() || crypto.randomBytes(32).toString('hex');
 
-  // Security Middleware
+  // Security & Local Cross-Platform Client Middleware
   app.use((req: Request, res: Response, next: NextFunction) => {
-    // 1. Host Header Validation (only localhost)
+    // 1. Host Header Validation (localhost, Android emulator 10.0.2.2, or configured ALLOWED_HOSTS)
     const host = req.get('host');
-    if (!host || !host.startsWith('127.0.0.1:') && !host.startsWith('localhost:')) {
+    if (!isAllowedHost(host)) {
       res.status(403).send('Forbidden: Invalid Host');
       return;
     }
 
-    // 2. CSP (Content Security Policy)
+    // 2. Local CORS for Flutter Web / Cross-Platform Dev Clients
+    const origin = req.get('origin');
+    if (
+      origin &&
+      (origin.startsWith('http://localhost:') ||
+        origin.startsWith('http://127.0.0.1:') ||
+        origin === process.env.CORS_ORIGIN)
+    ) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-CV-Token, Authorization');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+
+    // 3. CSP (Content Security Policy)
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self';"
+      "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:;"
     );
     
-    // 3. Prevent clickjacking and MIME sniffing
+    // 4. Prevent clickjacking and MIME sniffing
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-Content-Type-Options', 'nosniff');
 
@@ -89,7 +127,9 @@ export async function startServer(port: number, demoMode: boolean = false) {
 
   // API Token Validation Middleware
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
-    const providedToken = req.get('X-CV-Token');
+    const authHeader = req.get('Authorization');
+    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    const providedToken = req.get('X-CV-Token') || bearerToken;
     if (!providedToken || providedToken !== sessionToken) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
@@ -102,14 +142,17 @@ export async function startServer(port: number, demoMode: boolean = false) {
   // Attach API routes
   app.use('/api', apiRouter);
 
-  const server = app.listen(port, '127.0.0.1', () => {
+  const server = app.listen(port, process.env.HOST || '127.0.0.1', () => {
     console.log(`\nClientVelo Dashboard running at: http://127.0.0.1:${port}`);
+    console.log(`WebSocket Stream endpoint: ws://127.0.0.1:${port}/ws?token=${sessionToken}`);
     console.log(`Session Token: ${sessionToken}`);
     if (demoMode) {
       console.log(`[DEMO MODE] Running with test data boundaries.`);
     }
     console.log(`Press Ctrl+C to stop.\n`);
   });
+
+  attachWebSocketServer(server, sessionToken);
 
   // Graceful shutdown
   process.on('SIGINT', () => {

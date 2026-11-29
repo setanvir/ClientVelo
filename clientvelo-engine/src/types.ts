@@ -272,6 +272,27 @@ export const JobEntrySchema = z.object({
 
 export type JobEntry = z.infer<typeof JobEntrySchema>;
 
+// ─── CampaignEntry ────────────────────────────────────────────────────────────
+
+export const CampaignEntrySchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(2),
+  niche: z.string().min(1),
+  city: z.string().min(1),
+  targetLeads: z.number().int().positive(),
+  sentCount: z.number().int().nonnegative(),
+  repliedCount: z.number().int().nonnegative(),
+  bouncedCount: z.number().int().nonnegative(),
+  sendIntervalMinutes: z.number().int().positive(),
+  sendWindowStart: z.string(),
+  sendWindowEnd: z.string(),
+  isActive: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type CampaignEntry = z.infer<typeof CampaignEntrySchema>;
+
 // ─── LeadProvider interface ───────────────────────────────────────────────────
 
 /**

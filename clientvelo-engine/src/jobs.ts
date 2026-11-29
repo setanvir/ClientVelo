@@ -5,6 +5,7 @@ import { PATHS } from './store.js';
 import { config } from './config.js';
 import { generateId, now } from './utils.js';
 import { JobEntrySchema, type JobEntry, type JobStatus } from './types.js';
+import { broadcastEvent } from './ws.js';
 import { existsSync } from 'node:fs';
 
 const ALLOWED_COMMANDS = new Set([
@@ -197,6 +198,12 @@ export async function spawnJob(command: string, args: string[]): Promise<JobEntr
   
   await saveJob(job);
   await appendLog(job.id, `[System] Starting job: ${command} ${args.join(' ')}\n`);
+  broadcastEvent({
+    type: 'job_started',
+    title: `Job Started: ${command}`,
+    message: `Running ${command} ${args.join(' ')}`.trim(),
+    data: { jobId: job.id, command, args },
+  });
 
   if (simulatedMode) {
     runSimulatedJob(job);
@@ -228,6 +235,15 @@ export async function spawnJob(command: string, args: string[]): Promise<JobEntr
       updatedJob.exitCode = code;
       await saveJob(updatedJob);
       await appendLog(job.id, `\n[System] Job finished with exit code ${code}.\n`);
+      broadcastEvent({
+        type: code === 0 ? 'job_completed' : 'job_failed',
+        title: code === 0 ? `Job Completed: ${command}` : `Job Failed: ${command}`,
+        message:
+          code === 0
+            ? `${command} finished successfully.`
+            : `${command} exited with code ${code}.`,
+        data: { jobId: job.id, command, exitCode: code },
+      });
     }
   });
   
@@ -260,6 +276,12 @@ function runSimulatedJob(job: JobEntry) {
         updatedJob.exitCode = 0;
         await saveJob(updatedJob);
         await appendLog(job.id, `\n[System] Simulated job finished.\n`);
+        broadcastEvent({
+          type: 'job_completed',
+          title: `Demo Job Completed: ${job.command}`,
+          message: `Simulated ${job.command} pipeline finished.`,
+          data: { jobId: job.id, command: job.command, simulated: true },
+        });
       }
     }
   }, 1000);

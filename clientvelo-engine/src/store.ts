@@ -42,6 +42,7 @@ export const PATHS = {
   errors: join(DATA_DIR, 'errors'),
   osmCache: join(DATA_DIR, 'osm_cache'),
   jobsDir: join(DATA_DIR, 'jobs'),
+  campaigns: join(DATA_DIR, 'campaigns.json'),
 } as const;
 
 // ─── Core functions ───────────────────────────────────────────────────────────
