@@ -1,52 +1,55 @@
-# ClientVelo App – Flutter Frontend
+# ClientVelo – Cross-Platform Flutter Client (Phases 1–3)
 
-A cross-platform Flutter client for the ClientVelo Lead Generation & Automated Outreach platform.
+**ClientVelo** is a cross-platform Lead Generation & Automated Outreach Dashboard built with Flutter (Dart) for Android, iOS, macOS, Windows, and Web, paired with the Node.js/Express `clientvelo-engine` backend.
 
-## Phase 1 – Project Setup, UI Structure & Navigation
+---
 
-### What's Implemented
-- ✅ Flutter project initialization with cross-platform support (Android, iOS, Windows, macOS, Web)
-- ✅ **Dashboard Overview** screen with stat cards, recent leads, and plan badge
-- ✅ **Lead Discovery List** screen with search, filter chips, detail bottom sheet, and qualification scores
-- ✅ **Campaign Tracker** screen with progress bars, reply/bounce stats, and summary header
-- ✅ **Settings** screen with theme toggle, backend config, SMTP settings, and Pro Plan upgrade card
-- ✅ Bottom Navigation Bar with 4 tabs (Dashboard, Leads, Campaigns, Settings)
-- ✅ Dark/Light Mode theming using Provider state management
-- ✅ Data models for Lead, Campaign, UserModel with Free/Pro tier logic
-- ✅ Mock data structures for UI demonstration
-- ✅ ClientVelo Slate design system (Navy #0F172A, Teal #14B8A6)
+## Completed Phases
 
-### Tech Stack
-- **Framework:** Flutter (Dart)
-- **State Management:** Provider
-- **Design:** Material 3 + Google Fonts + Custom theme
-- **Architecture:** Feature-based folder structure (screens, models, widgets, theme)
+### Phase 1 – Project Setup, UI Structure, Navigation & Basic Screens
+- Cross-platform project structure (`android/`, `ios/`, `web/`, `windows/`, `macos/`)
+- Adaptive responsive layout (`NavigationBar` on mobile `<= 700px`, `NavigationRail` sidebar on tablet/desktop `> 700px`)
+- ClientVelo Slate theme (`#0F172A` Navy, `#14B8A6` Teal) with Light & Dark Mode switching
+- 4 core screens: **Dashboard Overview**, **Lead Discovery**, **Campaign Tracker**, and **Settings**
+- Domain models & mock data structures for **Free Plan** vs. **Pro Plan** users
 
-### How to Run
+### Phase 2 – Core Features, Forms, Validation, Data Handling & State Management
+- **REST & WebSocket Integration:** `ApiService` (`X-CV-Token` auth) and `WebSocketService` (`/ws` live event listener) wired to `clientvelo-engine`
+- **Provider MVVM Architecture:** `AppViewModel`, `LeadsViewModel`, and `CampaignsViewModel` with `LeadRepository` and `CampaignRepository`
+- **Offline-First Storage:** `LocalCacheService` backed by **Hive CE** (`hive_ce_flutter`) with an automatic offline mutation queue (`SyncQueueItem`) that syncs on reconnection
+- **Validated Forms & Tier Gating:** Discovery form, Campaign creation form, and Backend Connection form with `Form` validation and Free vs. Pro tier limits (max 10 vs. 50 leads/run, max 2 active campaigns, Pro-only score filters & unlimited CSV export)
+
+### Phase 3 – Testing, Bug Fixing, UI Improvements & Final Delivery
+- **Real-Time OS & In-App Notifications:** `NotificationService` (`flutter_local_notifications`) + floating `RealtimeNotificationBanner` + notification history sheet
+- **Analytics Chart:** `fl_chart` weekly outreach & reply bar chart on Dashboard Overview
+- **Automated Tests (`flutter test`):** Unit tests for models, tier limits, CSV export, offline-first sync queue, and widget tests for adaptive layout, theme switching, Pro gating, and form validation
+
+---
+
+## Architecture & Deployment Separation
+
+1. **Static Web Frontend (`clientvelo_app/build/web`):**
+   - Built via `flutter build web --release`
+   - Deployable directly to **Vercel** (`vercel.json` included) or any static CDN
+2. **Backend Server & Background CLI Engine (`clientvelo-engine/`):**
+   - Runs as a persistent Node.js/Express server (`npm run dev -- serve`) with WebSocket `/ws`, atomic JSON storage, and spawned Playwright/SMTP CLI processes
+   - Deployable on **cPanel Node.js**, a VPS, or run locally on `http://127.0.0.1:3000` (with `http://10.0.2.2:3000` for Android Emulator)
+
+---
+
+## Commands
+
 ```bash
-cd clientvelo_app
-flutter pub get
-flutter run -d chrome    # Web
-flutter run -d windows   # Windows Desktop
-flutter run               # Default device
-```
+# Run Flutter unit & widget tests
+flutter test
 
-## Project Structure
-```
-lib/
-├── main.dart                  # App entry point with Provider
-├── theme/
-│   └── app_theme.dart         # Light/Dark themes, brand colors
-├── models/
-│   ├── models.dart            # Lead, Campaign, UserModel, ThemeProvider
-│   └── mock_data.dart         # Mock leads & campaigns for Phase 1
-├── screens/
-│   ├── home_shell.dart        # Bottom navigation shell
-│   ├── dashboard_screen.dart  # Overview with stats & recent leads
-│   ├── leads_screen.dart      # Discovery list with search & filters
-│   ├── campaigns_screen.dart  # Campaign tracker with metrics
-│   └── settings_screen.dart   # App settings & Pro upgrade
-└── widgets/
-    ├── stat_card.dart         # Reusable stat metric card
-    └── lead_status_chip.dart  # Status badge widget
+# Static analysis
+flutter analyze
+
+# Build static Web output (for Vercel)
+flutter build web --release
+
+# Run on Chrome / Windows Desktop
+flutter run -d chrome
+flutter run -d windows
 ```
