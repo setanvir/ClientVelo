@@ -23,16 +23,30 @@ apiRouter.get('/health', async (req, res) => {
   });
 });
 
+async function loadAllDashboardLeads() {
+  const [validatedLeads, rawLeads] = await Promise.all([
+    readLeads('data/leads_validated.json'),
+    readLeads(PATHS.leadsRaw),
+  ]);
+  const byId = new Map<string, (typeof validatedLeads)[number]>();
+  for (const lead of rawLeads) {
+    byId.set(lead.id, lead);
+  }
+  for (const lead of validatedLeads) {
+    byId.set(lead.id, lead);
+  }
+  return Array.from(byId.values());
+}
+
 apiRouter.get('/overview', async (req, res) => {
   try {
-    const [validatedLeads, drafts, suppressions, campaigns] = await Promise.all([
-      readLeads('data/leads_validated.json'),
+    const [leads, drafts, suppressions, campaigns] = await Promise.all([
+      loadAllDashboardLeads(),
       readDrafts(),
       readSuppression(),
       readJsonArray<CampaignEntry>(PATHS.campaigns, z.array(CampaignEntrySchema)),
     ]);
 
-    const leads = validatedLeads.length > 0 ? validatedLeads : await readLeads(PATHS.leadsRaw);
     const sent = leads.filter(l => l.workflowStatus === 'sent').length;
     const replied = leads.filter(l => l.workflowStatus === 'replied').length;
     const bounced = leads.filter(l => l.workflowStatus === 'bounced').length;
@@ -61,8 +75,7 @@ apiRouter.get('/overview', async (req, res) => {
 
 apiRouter.get('/leads', async (req, res) => {
   try {
-    const validatedLeads = await readLeads('data/leads_validated.json');
-    let leads = validatedLeads.length > 0 ? validatedLeads : await readLeads(PATHS.leadsRaw);
+    let leads = await loadAllDashboardLeads();
     
     // Filtering
     const status = req.query.status as string;
@@ -543,4 +556,130 @@ apiRouter.post('/events/simulate-reply', async (req, res) => {
   });
 
   res.json({ success: true, businessName, email });
+});
+
+// ─── Lead CRUD Endpoints (POST / PUT / DELETE) ───────────────────────────────
+
+const LeadMutationSchema = z.object({
+  businessName: z.string().trim().min(2),
+  category: z.string().trim().min(1).default('Car Rental'),
+  city: z.string().trim().min(2),
+  email: z.string().trim().email().nullable().optional(),
+  phone: z.string().trim().nullable().optional(),
+  websiteUrl: z.string().trim().nullable().optional(),
+  qualificationScore: z.coerce.number().min(0).max(100).nullable().optional(),
+});
+
+apiRouter.post('/leads', async (req, res) => {
+  try {
+    const parsed = LeadMutationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues.map((i) => i.message).join('; ') });
+      return;
+    }
+    const timestamp = now();
+    const newLead = LeadSchema.parse({
+      id: generateId(),
+      businessName: parsed.data.businessName,
+      category: parsed.data.category,
+      city: parsed.data.city,
+      country: 'Global',
+      websiteUrl: parsed.data.websiteUrl ?? null,
+      phone: parsed.data.phone ?? null,
+      source: 'flutter_client',
+      sourceUrl: null,
+      sourceCheckedAt: timestamp,
+      rating: null,
+      reviewCount: null,
+      contactName: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      contactChannel: parsed.data.email ? 'direct_email' : 'phone_only',
+      emailCandidates: [],
+      email: parsed.data.email ?? null,
+      emailType: parsed.data.email ? 'business_public' : null,
+      chosenEmailReason: null,
+      requiresManualAction: !parsed.data.email,
+      emailValidationStatus: 'not_checked',
+      auditStatus: 'not_checked',
+      psiStatus: 'disabled',
+      screenshotPath: null,
+      audit: null,
+      primaryIssue: null,
+      evidenceUrl: null,
+      evidenceText: null,
+      personalizationNote: null,
+      qualificationScore: parsed.data.qualificationScore ?? 75,
+      qualificationReasons: [],
+      workflowStatus: 'new',
+      placeId: null,
+      osmSocial: null,
+    });
+
+    await updateJson(PATHS.leadsValidated, z.array(LeadSchema), (list) => [newLead, ...list]);
+    res.status(201).json({ lead: newLead });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+apiRouter.put('/leads/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const parsed = LeadMutationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues.map((i) => i.message).join('; ') });
+      return;
+    }
+    let updatedLead: any = null;
+
+    for (const filePath of [PATHS.leadsValidated, PATHS.leadsRaw]) {
+      await updateJson(filePath, z.array(LeadSchema), (list) =>
+        list.map((l) => {
+          if (l.id !== id) return l;
+          updatedLead = {
+            ...l,
+            businessName: parsed.data.businessName,
+            category: parsed.data.category,
+            city: parsed.data.city,
+            email: parsed.data.email ?? l.email,
+            phone: parsed.data.phone ?? l.phone,
+            websiteUrl: parsed.data.websiteUrl ?? l.websiteUrl,
+            qualificationScore: parsed.data.qualificationScore ?? l.qualificationScore,
+            updatedAt: now(),
+          };
+          return updatedLead;
+        }),
+      );
+    }
+
+    if (!updatedLead) {
+      res.status(404).json({ error: 'Lead not found' });
+      return;
+    }
+    res.json({ lead: updatedLead });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+apiRouter.delete('/leads/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    let deleted = false;
+    for (const filePath of [PATHS.leadsValidated, PATHS.leadsRaw]) {
+      await updateJson(filePath, z.array(LeadSchema), (list) => {
+        const filtered = list.filter((l) => l.id !== id);
+        if (filtered.length !== list.length) deleted = true;
+        return filtered;
+      });
+    }
+    if (!deleted) {
+      res.status(404).json({ error: 'Lead not found' });
+      return;
+    }
+    res.json({ success: true, id });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
 });
