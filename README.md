@@ -74,7 +74,7 @@ graph TD
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/yourusername/ClientVelo.git
+   git clone https://github.com/setanvir/ClientVelo.git
    cd ClientVelo/clientvelo-engine
    ```
 
