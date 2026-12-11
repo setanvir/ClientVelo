@@ -135,6 +135,26 @@ class LeadsViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<Lead> createLead(Lead lead) async {
+    final saved = await _repository.createLead(lead);
+    _leads = [saved, ..._leads];
+    notifyListeners();
+    return saved;
+  }
+
+  Future<Lead> updateLead(Lead lead) async {
+    final updated = await _repository.updateLead(lead);
+    _leads = _leads.map((l) => l.id == updated.id ? updated : l).toList();
+    notifyListeners();
+    return updated;
+  }
+
+  Future<void> deleteLead(String leadId) async {
+    await _repository.deleteLead(leadId);
+    _leads = _leads.where((l) => l.id != leadId).toList();
+    notifyListeners();
+  }
+
   /// Exports filtered leads to CSV, enforcing Free Plan max export count.
   (String? csv, String? tierError) exportCsv(SubscriptionTier tier) {
     final list = filteredLeads;

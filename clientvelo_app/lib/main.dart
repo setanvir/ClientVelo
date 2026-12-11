@@ -86,7 +86,10 @@ class ClientVeloApp extends StatelessWidget {
           theme: AppTheme.lightTheme(),
           darkTheme: AppTheme.darkTheme(),
           themeMode: appVm.themeMode,
-          home: const HomeShell(),
+          initialRoute: '/',
+          routes: {
+            '/': (_) => const HomeShell(),
+          },
         ),
       ),
     );

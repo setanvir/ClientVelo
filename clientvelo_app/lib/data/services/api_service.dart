@@ -87,6 +87,38 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>> _putJson(
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    try {
+      final resp = await _client
+          .put(_uri(path), headers: _headers, body: jsonEncode(body))
+          .timeout(timeout);
+      return _decodeResponse(resp);
+    } on TimeoutException {
+      throw const ApiException('Backend request timed out');
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      throw ApiException('Network error: $e');
+    }
+  }
+
+  Future<Map<String, dynamic>> _deleteJson(String path) async {
+    try {
+      final resp =
+          await _client.delete(_uri(path), headers: _headers).timeout(timeout);
+      return _decodeResponse(resp);
+    } on TimeoutException {
+      throw const ApiException('Backend request timed out');
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      throw ApiException('Network error: $e');
+    }
+  }
+
   Map<String, dynamic> _decodeResponse(http.Response resp) {
     Map<String, dynamic> decoded = {};
     if (resp.body.isNotEmpty) {
@@ -181,6 +213,22 @@ class ApiService {
 
   Future<void> markLeadReplied(String leadId) async {
     await _postJson('/api/leads/$leadId/reply', {});
+  }
+
+  Future<Lead> createLead(Lead lead) async {
+    final json = await _postJson('/api/leads', lead.toJson());
+    final raw = (json['lead'] as Map?)?.cast<String, dynamic>() ?? lead.toJson();
+    return Lead.fromJson(raw);
+  }
+
+  Future<Lead> updateLead(Lead lead) async {
+    final json = await _putJson('/api/leads/${lead.id}', lead.toJson());
+    final raw = (json['lead'] as Map?)?.cast<String, dynamic>() ?? lead.toJson();
+    return Lead.fromJson(raw);
+  }
+
+  Future<void> deleteLead(String leadId) async {
+    await _deleteJson('/api/leads/$leadId');
   }
 
   Future<void> simulateReply({

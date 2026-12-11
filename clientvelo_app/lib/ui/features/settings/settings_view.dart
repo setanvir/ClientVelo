@@ -128,6 +128,24 @@ class _SettingsViewState extends State<SettingsView> {
                           ),
                         ),
                         SegmentedButton<SubscriptionTier>(
+                          style: ButtonStyle(
+                            backgroundColor:
+                                WidgetStateProperty.resolveWith((states) {
+                              if (states.contains(WidgetState.selected)) {
+                                return AppColors.accentTeal;
+                              }
+                              return null;
+                            }),
+                            foregroundColor:
+                                WidgetStateProperty.resolveWith((states) {
+                              if (states.contains(WidgetState.selected)) {
+                                return Colors.white;
+                              }
+                              return isDark
+                                  ? AppColors.darkTextPrimary
+                                  : AppColors.textPrimary;
+                            }),
+                          ),
                           segments: const [
                             ButtonSegment(
                               value: SubscriptionTier.free,

@@ -9,6 +9,7 @@ import '../../core/app_theme.dart';
 import '../../core/widgets/lead_status_chip.dart';
 import '../../core/widgets/pro_gate_dialog.dart';
 import '../shell/app_view_model.dart';
+import 'lead_detail_screen.dart';
 import 'leads_view_model.dart';
 
 class LeadsView extends StatefulWidget {
@@ -76,6 +77,18 @@ class _LeadsViewState extends State<LeadsView> {
                             ],
                           ),
                         ),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const LeadDetailScreen(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text('Add'),
+                        ),
+                        const SizedBox(width: 8),
                         OutlinedButton.icon(
                           onPressed: () => _handleExportCsv(context, vm, appVm),
                           icon: Icon(
@@ -222,8 +235,13 @@ class _LeadsViewState extends State<LeadsView> {
                                 cardColor: cardColor,
                                 borderColor: borderColor,
                                 isDark: isDark,
-                                onTap: () =>
-                                    _showLeadDetail(context, leads[idx], vm, appVm),
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => LeadDetailScreen(
+                                      existingLead: leads[idx],
+                                    ),
+                                  ),
+                                ),
                               ),
                             );
                           }
@@ -235,8 +253,13 @@ class _LeadsViewState extends State<LeadsView> {
                               cardColor: cardColor,
                               borderColor: borderColor,
                               isDark: isDark,
-                              onTap: () =>
-                                  _showLeadDetail(context, leads[idx], vm, appVm),
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => LeadDetailScreen(
+                                    existingLead: leads[idx],
+                                  ),
+                                ),
+                              ),
                             ),
                           );
                         },
@@ -449,132 +472,6 @@ class _LeadsViewState extends State<LeadsView> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  void _showLeadDetail(
-    BuildContext context,
-    Lead lead,
-    LeadsViewModel vm,
-    AppViewModel appVm,
-  ) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          lead.businessName,
-                          style: GoogleFonts.inter(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          '${lead.category} · ${lead.city}',
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  LeadStatusChip(status: lead.status),
-                ],
-              ),
-              const SizedBox(height: 18),
-              _detailRow(Icons.email_outlined, 'Email',
-                  lead.email ?? 'Not found', isDark),
-              _detailRow(Icons.phone_outlined, 'Phone',
-                  lead.phone ?? 'Not found', isDark),
-              _detailRow(Icons.language, 'Website',
-                  lead.website ?? 'No website', isDark),
-              _detailRow(Icons.bug_report_outlined, 'Primary Issue',
-                  lead.primaryIssue ?? 'Not audited', isDark),
-              _detailRow(
-                  Icons.score,
-                  'Score',
-                  lead.qualificationScore != null
-                      ? '${lead.qualificationScore!.toInt()}%'
-                      : 'N/A',
-                  isDark),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        await vm.markAsReplied(lead.id);
-                        await appVm.triggerSimulatedReply(
-                          businessName: lead.businessName,
-                          email: lead.email ?? 'contact@lead.com',
-                        );
-                        if (ctx.mounted) Navigator.of(ctx).pop();
-                      },
-                      icon: const Icon(Icons.reply_rounded, size: 18),
-                      label: const Text('Mark Replied'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      icon: const Icon(Icons.check_rounded, size: 18),
-                      label: const Text('Done'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _detailRow(IconData icon, String label, String value, bool isDark) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: AppColors.accentTeal),
-          const SizedBox(width: 10),
-          Text(
-            label,
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color:
-                  isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              value,
-              style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w500),
-              textAlign: TextAlign.end,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
       ),
     );
   }

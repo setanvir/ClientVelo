@@ -106,6 +106,42 @@ class LeadRepository {
     );
   }
 
+  Future<Lead> createLead(Lead lead) async {
+    Lead saved = lead;
+    if (_canCallApi) {
+      try {
+        saved = await _api.createLead(lead);
+      } catch (_) {}
+    }
+    final list = [saved, ..._ensureSeededCache()];
+    await _cache.saveLeads(list);
+    return saved;
+  }
+
+  Future<Lead> updateLead(Lead lead) async {
+    Lead updated = lead;
+    if (_canCallApi) {
+      try {
+        updated = await _api.updateLead(lead);
+      } catch (_) {}
+    }
+    final list = _ensureSeededCache()
+        .map((l) => l.id == updated.id ? updated : l)
+        .toList();
+    await _cache.saveLeads(list);
+    return updated;
+  }
+
+  Future<void> deleteLead(String leadId) async {
+    if (_canCallApi) {
+      try {
+        await _api.deleteLead(leadId);
+      } catch (_) {}
+    }
+    final list = _ensureSeededCache().where((l) => l.id != leadId).toList();
+    await _cache.saveLeads(list);
+  }
+
   Future<int> syncPendingItems() async {
     if (!_canCallApi) return 0;
     final items = _cache.getPendingSyncItems();

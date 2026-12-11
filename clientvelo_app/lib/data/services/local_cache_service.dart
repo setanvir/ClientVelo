@@ -1,11 +1,12 @@
 import 'dart:convert';
 import 'package:hive_ce_flutter/hive_ce_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/campaign_model.dart';
 import '../models/lead_model.dart';
 import '../models/sync_queue_item.dart';
 
-/// Offline-first local database cache backed by Hive CE, with an automatic
-/// in-memory fallback for unit/widget tests or uninitialized environments.
+/// Offline-first local database cache backed by Hive CE + SharedPreferences,
+/// with an automatic in-memory fallback for unit/widget tests.
 class LocalCacheService {
   static const _leadsBoxName = 'cv_leads';
   static const _campaignsBoxName = 'cv_campaigns';
@@ -16,6 +17,7 @@ class LocalCacheService {
   Box<String>? _campaignsBox;
   Box<String>? _syncQueueBox;
   Box<String>? _settingsBox;
+  SharedPreferences? _prefs;
 
   // In-memory fallback stores (used automatically in headless tests)
   final Map<String, String> _memLeads = {};
@@ -28,6 +30,9 @@ class LocalCacheService {
 
   Future<void> init() async {
     if (_hiveReady) return;
+    try {
+      _prefs = await SharedPreferences.getInstance();
+    } catch (_) {}
     try {
       await Hive.initFlutter();
       _leadsBox = await Hive.openBox<String>(_leadsBoxName);
@@ -149,6 +154,7 @@ class LocalCacheService {
   // ─── Settings Persistence ─────────────────────────────────────────────────
 
   Future<void> setSetting(String key, String value) async {
+    await _prefs?.setString('cv_$key', value);
     if (_hiveReady && _settingsBox != null) {
       await _settingsBox!.put(key, value);
     } else {
@@ -157,6 +163,8 @@ class LocalCacheService {
   }
 
   String? getSetting(String key) {
+    final prefVal = _prefs?.getString('cv_$key');
+    if (prefVal != null) return prefVal;
     if (_hiveReady && _settingsBox != null) {
       return _settingsBox!.get(key);
     }
