@@ -1,0 +1,10 @@
+{
+  "buildCommand": "",
+  "outputDirectory": "clientvelo_app/build/web",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}
